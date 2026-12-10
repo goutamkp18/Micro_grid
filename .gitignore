@@ -1,0 +1,17 @@
+# Environment secrets
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# Node / Frontend build artifacts
+frontend/node_modules/
+frontend/.vite/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
