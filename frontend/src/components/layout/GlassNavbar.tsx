@@ -1,6 +1,6 @@
 import React from 'react';
-import { Activity, Database, Maximize2, Minimize2, Radio, WifiOff } from 'lucide-react';
-import type { DbStatus, WsConnectionState } from '../../types/microgrid';
+import { Activity, Cpu, Database, Maximize2, Minimize2, Radio, WifiOff } from 'lucide-react';
+import type { DbStatus, HardwareStatus, WsConnectionState } from '../../types/microgrid';
 import { formatDateTimeCompact } from '../../utils/format';
 import { GlassTooltip } from '../glass/GlassTooltip';
 
@@ -8,6 +8,7 @@ interface GlassNavbarProps {
   wsState: WsConnectionState;
   reconnectAttempt: number;
   dbStatus: DbStatus;
+  hardwareStatus: HardwareStatus;
   lastTimestamp: string | null;
   isStale: boolean;
   isDemoMode: boolean;
@@ -18,6 +19,7 @@ export const GlassNavbar: React.FC<GlassNavbarProps> = ({
   wsState,
   reconnectAttempt,
   dbStatus,
+  hardwareStatus,
   lastTimestamp,
   isStale,
   isDemoMode,
@@ -42,6 +44,16 @@ export const GlassNavbar: React.FC<GlassNavbarProps> = ({
   const dbBadgeStyle = dbStatus.connected
     ? 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/40 shadow-[0_0_14px_rgba(34,197,94,0.16)]'
     : 'bg-[#FB7185]/15 text-[#FB7185] border-[#FB7185]/40';
+
+  const hwBadgeStyle = hardwareStatus.online
+    ? 'bg-[#22C55E]/15 text-[#22C55E] border-[#22C55E]/40'
+    : 'bg-[#F4510B]/15 text-[#F4510B] border-[#F4510B]/40';
+
+  const hwLabel = hardwareStatus.online
+    ? 'HW ONLINE'
+    : hardwareStatus.status === 'OFFLINE'
+      ? 'HW OFFLINE'
+      : 'HW AWAITING';
 
   return (
     <header className="glass-nav sticky top-3 z-30 px-4 py-3 sm:px-5">
@@ -87,12 +99,20 @@ export const GlassNavbar: React.FC<GlassNavbarProps> = ({
             {wsLabel}
           </span>
 
-          {/* DB Status */}
+          {/* DB Status (separate from Hardware Status) */}
           <span
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-telemetry text-[11px] font-semibold ${dbBadgeStyle}`}
           >
             <Database className="h-3 w-3" />
-            {dbStatus.status_label}
+            {dbStatus.connected ? 'NEON DB CONNECTED' : 'NEON DB OFFLINE'}
+          </span>
+
+          {/* Hardware Status */}
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-telemetry text-[11px] font-semibold ${hwBadgeStyle}`}
+          >
+            <Cpu className="h-3 w-3" />
+            {hwLabel}
           </span>
 
           {/* Last Committed Timestamp & Row Counts */}

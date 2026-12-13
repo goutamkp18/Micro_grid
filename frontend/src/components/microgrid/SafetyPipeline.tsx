@@ -34,7 +34,7 @@ export const SafetyPipeline: React.FC<SafetyPipelineProps> = ({
       icon: Zap,
     },
     {
-      title: `${config.controller} Agent`,
+      title: 'SAC Agent',
       value: 'MlpPolicy',
       sub: '6-D Obs Vector',
       accent: 'border-[#F3F0E8]/20 text-[#F3F0E8]',

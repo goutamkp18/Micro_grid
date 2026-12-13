@@ -4,6 +4,7 @@ import type {
   ControllerConfig,
   ControllerType,
   DbStatus,
+  HardwareStatus,
   LiveFrameState,
   Metrics,
   PlaybackSpeed,
@@ -15,8 +16,8 @@ import type {
 } from '../types/microgrid';
 import { makeAuditId, parseKwFromAction } from '../utils/format';
 
-function toController(v: unknown): ControllerType {
-  return String(v ?? 'SAC').toUpperCase() === 'PPO' ? 'PPO' : 'SAC';
+function toController(): ControllerType {
+  return 'SAC';
 }
 
 function toTariffMode(v: unknown): TariffMode {
@@ -86,6 +87,12 @@ export function normalizeAuditRow(raw: Record<string, unknown>): AuditEntry {
   };
 }
 
+function toNullableNum(v: unknown): number | null {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function normalizeMetrics(
   rawMetrics: Record<string, unknown>,
   rawConfig?: Record<string, unknown>,
@@ -93,24 +100,27 @@ export function normalizeMetrics(
   return {
     telemetry_rows: Number(rawMetrics.telemetry_rows ?? 0),
     audit_rows: Number(rawMetrics.audit_rows ?? 0),
+    hardware_rows: Number(rawMetrics.hardware_rows ?? 0),
+    relay_event_rows: Number(rawMetrics.relay_event_rows ?? 0),
+    safety_event_rows: Number(rawMetrics.safety_event_rows ?? 0),
     total_rows: Number(rawMetrics.total_persisted_rows ?? rawMetrics.total_rows ?? 0),
-    cumulative_cost_inr: Number(rawMetrics.cumulative_cost_inr ?? 0),
-    baseline_cost_inr: Number(rawMetrics.baseline_cost_inr ?? 0),
-    savings_pct: Number(rawMetrics.savings_pct ?? 0),
-    compliance_pct: Number(rawMetrics.compliance_pct ?? 100),
+    cumulative_cost_inr: toNullableNum(rawMetrics.cumulative_cost_inr),
+    baseline_cost_inr: toNullableNum(rawMetrics.baseline_cost_inr),
+    savings_pct: toNullableNum(rawMetrics.savings_pct),
+    compliance_pct: toNullableNum(rawMetrics.compliance_pct),
     violations: Number(rawMetrics.total_violations ?? rawMetrics.violations ?? 0),
     interventions: Number(rawMetrics.total_interventions ?? rawMetrics.interventions ?? 0),
-    avg_latency_ms: Number(rawMetrics.avg_latency_ms ?? 0),
-    last_latency_ms: Number(rawMetrics.last_latency_ms ?? 0),
-    latest_soc_percent: Number(rawMetrics.latest_soc_percent ?? 50),
+    avg_latency_ms: toNullableNum(rawMetrics.avg_latency_ms),
+    last_latency_ms: toNullableNum(rawMetrics.last_latency_ms),
+    latest_soc_percent: toNullableNum(rawMetrics.latest_soc_percent),
     tariff_mode: toTariffMode(rawConfig?.tariff_mode ?? rawMetrics.tariff_mode),
-    tariff_source: String(rawConfig?.tariff_source ?? rawMetrics.tariff_source ?? 'DATASET_CSV'),
+    tariff_source: String(rawConfig?.tariff_source ?? rawMetrics.tariff_source ?? 'BESCOM_TOD_IST'),
   };
 }
 
 export function normalizeConfig(rawConfig: Record<string, unknown>): ControllerConfig {
   return {
-    controller: toController(rawConfig.controller),
+    controller: toController(),
     shield_enabled: Boolean(rawConfig.shield_enabled ?? true),
     paused: Boolean(rawConfig.paused ?? false),
     speed: toSpeed(rawConfig.speed),
@@ -123,9 +133,12 @@ export function normalizeConfig(rawConfig: Record<string, unknown>): ControllerC
 export function normalizeDbStatus(rawDb?: Record<string, unknown>): DbStatus {
   return {
     connected: Boolean(rawDb?.connected ?? false),
-    status_label: String(rawDb?.status_label ?? 'DB DISCONNECTED'),
+    status_label: String(rawDb?.status_label ?? 'DB OFFLINE'),
     telemetry_rows: Number(rawDb?.telemetry_rows ?? 0),
     audit_rows: Number(rawDb?.audit_rows ?? 0),
+    hardware_rows: Number(rawDb?.hardware_rows ?? 0),
+    relay_event_rows: Number(rawDb?.relay_event_rows ?? 0),
+    safety_event_rows: Number(rawDb?.safety_event_rows ?? 0),
     total_persisted_rows: Number(rawDb?.total_persisted_rows ?? 0),
   };
 }
@@ -136,13 +149,18 @@ export function normalizeWsPayload(raw: Record<string, unknown>): LiveFrameState
 
   const rawMetrics = (raw.metrics as Record<string, unknown> | undefined) ?? {};
   const rawDb = (raw.db_status as Record<string, unknown> | undefined) ?? {};
+  const hasTelemetry = Boolean(raw.has_telemetry ?? (raw.time !== null && raw.time !== undefined));
 
-  const frame = normalizeTelemetryRow(raw);
+  const frame = hasTelemetry ? normalizeTelemetryRow(raw) : null;
   const config = normalizeConfig(raw);
   const metrics = normalizeMetrics(rawMetrics, raw);
   const db_status = normalizeDbStatus(rawDb);
+  const hardware = (raw.hardware as HardwareStatus | null | undefined) ?? null;
 
-  const hasAudit = typeof raw.rl_proposed_action === 'string' && typeof raw.executed_action === 'string';
+  const hasAudit =
+    hasTelemetry &&
+    typeof raw.rl_proposed_action === 'string' &&
+    typeof raw.executed_action === 'string';
   const latest_audit = hasAudit
     ? normalizeAuditRow({
         time: raw.time,
@@ -158,10 +176,12 @@ export function normalizeWsPayload(raw: Record<string, unknown>): LiveFrameState
 
   return {
     type: raw.type === 'tick' ? 'tick' : 'state',
+    has_telemetry: hasTelemetry,
     frame,
     metrics,
     config,
     latest_audit,
+    hardware,
     db_status,
   };
 }
@@ -220,7 +240,6 @@ export async function fetchMetrics(): Promise<MetricsBundle> {
 
 export async function sendControlRequest(payload: ControlPayload): Promise<LiveFrameState | null> {
   const backendBody: Record<string, unknown> = {};
-  if (payload.controller !== undefined) backendBody.controller = payload.controller;
   if (payload.shield_enabled !== undefined) backendBody.shield_enabled = payload.shield_enabled;
   if (payload.paused !== undefined) backendBody.paused = payload.paused;
   if (payload.speed !== undefined) backendBody.speed = payload.speed;
@@ -275,12 +294,10 @@ export async function fetchTariffHistory(limit = 48): Promise<TariffHistoryPoint
   return Array.isArray(data.history) ? data.history : [];
 }
 
-export async function clearHistoryDb(): Promise<LiveFrameState | null> {
-  const res = await fetch('/api/clear-history', { method: 'POST' });
+export async function fetchHardwareLatest(): Promise<HardwareStatus> {
+  const res = await fetch('/api/hardware/latest');
   if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`POST /api/clear-history failed (${res.status}): ${errText}`);
+    throw new Error(`GET /api/hardware/latest failed (${res.status})`);
   }
-  const data = (await res.json()) as Record<string, unknown>;
-  return normalizeWsPayload(data);
+  return (await res.json()) as HardwareStatus;
 }

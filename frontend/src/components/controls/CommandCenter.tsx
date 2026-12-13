@@ -1,16 +1,15 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { CloudRain, Cpu, Flame, Trash2, Zap } from 'lucide-react';
-import type { ControlPayload, ControllerConfig, TariffMode } from '../../types/microgrid';
-import { GlassButton } from '../glass/GlassButton';
+import { CloudRain, Cpu, Flame, Zap } from 'lucide-react';
+import type { ControlPayload, ControllerConfig, HardwareStatus, TariffMode } from '../../types/microgrid';
 import { GlassCard } from '../glass/GlassCard';
 import { GlassTooltip } from '../glass/GlassTooltip';
 
 interface CommandCenterProps {
   config: ControllerConfig;
+  hardwareStatus: HardwareStatus;
   pendingKey: string | null;
   onControl: (key: string, payload: ControlPayload, label?: string) => void;
-  onClearDb: () => Promise<void>;
 }
 
 const TARIFF_OPTIONS: { mode: TariffMode; label: string; tip: string }[] = [
@@ -21,38 +20,31 @@ const TARIFF_OPTIONS: { mode: TariffMode; label: string; tip: string }[] = [
 
 export const CommandCenter: React.FC<CommandCenterProps> = ({
   config,
+  hardwareStatus,
   pendingKey,
   onControl,
-  onClearDb,
 }) => {
-  const handleClearClick = () => {
-    if (window.confirm('Clear all historical telemetry and audit logs from TimescaleDB?')) {
-      void onClearDb();
-    }
-  };
-
   return (
     <GlassCard className="p-3.5 sm:px-5 sm:py-3.5" delay={0.04}>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:items-center">
-        {/* 1. Hardware Telemetry Ingestion & DB Controls */}
+        {/* 1. Hardware Connection Status */}
         <div className="flex flex-col gap-1.5">
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#9CAAAA]">
-            Hardware Stream &amp; Database
+            Hardware Integration Status
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#22C55E]/40 bg-[#22C55E]/12 px-3 py-1.5 font-telemetry text-xs font-semibold text-[#22C55E]">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-telemetry text-xs font-semibold ${
+                hardwareStatus.online
+                  ? 'border-[#22C55E]/40 bg-[#22C55E]/12 text-[#22C55E]'
+                  : 'border-[#F4510B]/40 bg-[#F4510B]/12 text-[#F4510B]'
+              }`}
+            >
               <Cpu className="h-3.5 w-3.5" />
-              ESP32 Hardware Mode
+              {hardwareStatus.online
+                ? 'ESP32 + Mega Hardware Online'
+                : 'Hardware Offline — Awaiting Telemetry'}
             </span>
-            <GlassTooltip content="Truncate historical telemetry & audit logs in TimescaleDB">
-              <GlassButton
-                variant="danger"
-                icon={<Trash2 className="h-3.5 w-3.5" />}
-                onClick={handleClearClick}
-              >
-                Clear DB Logs
-              </GlassButton>
-            </GlassTooltip>
           </div>
         </div>
 

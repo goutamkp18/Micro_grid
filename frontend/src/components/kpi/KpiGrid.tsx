@@ -44,11 +44,11 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   onControl,
 }) => {
   const hasTelemetry = activeTelemetry !== null || metrics.telemetry_rows > 0;
-  const socPct = activeTelemetry?.soc_pct ?? (hasTelemetry ? metrics.latest_soc_percent : 0);
-  const battKw = activeTelemetry?.battery_kw ?? 0;
-  const isCharging = battKw > 0.05;
-  const isDischarging = battKw < -0.05;
-  const socViolation = hasTelemetry && (socPct < 19.99 || socPct > 90.01);
+  const socPct = activeTelemetry?.soc_pct ?? metrics.latest_soc_percent;
+  const battKw = activeTelemetry?.battery_kw ?? null;
+  const isCharging = battKw !== null && battKw > 0.05;
+  const isDischarging = battKw !== null && battKw < -0.05;
+  const socViolation = hasTelemetry && socPct !== null && (socPct < 19.99 || socPct > 90.01);
 
   // Real historical latency sparkline from audit logs
   const latencyPath = useMemo(() => {
@@ -70,14 +70,21 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
   }, [auditLogs]);
 
   // Compliance ring calculations
-  const compliance = Math.max(0, Math.min(100, metrics.compliance_pct));
+  const hasDecisions = metrics.telemetry_rows > 0 && metrics.compliance_pct !== null;
+  const compliance = hasDecisions ? Math.max(0, Math.min(100, metrics.compliance_pct ?? 0)) : 0;
   const ringRadius = 22;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference * (1 - compliance / 100);
 
   // Cost comparison ratio
-  const baselineCost = Math.max(1, Math.abs(metrics.baseline_cost_inr));
-  const actualCostRatio = Math.max(0, Math.min(100, (Math.abs(metrics.cumulative_cost_inr) / baselineCost) * 100));
+  const hasCostData =
+    metrics.telemetry_rows > 0 &&
+    metrics.cumulative_cost_inr !== null &&
+    metrics.baseline_cost_inr !== null;
+  const baselineCost = hasCostData ? Math.max(1, Math.abs(metrics.baseline_cost_inr ?? 1)) : 1;
+  const actualCostRatio = hasCostData
+    ? Math.max(0, Math.min(100, (Math.abs(metrics.cumulative_cost_inr ?? 0) / baselineCost) * 100))
+    : 0;
 
   if (isLoading) {
     return (
@@ -111,33 +118,9 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
             </span>
           </div>
 
-          <div className="relative flex rounded-lg border border-[#F3F0E8]/12 bg-[#181E1E]/70 p-0.5">
-            {(['SAC', 'PPO'] as const).map((ctrl) => {
-              const active = config.controller === ctrl;
-              return (
-                <button
-                  key={ctrl}
-                  type="button"
-                  disabled={pendingKey === `ctrl-${ctrl}`}
-                  onClick={() =>
-                    onControl(`ctrl-${ctrl}`, { controller: ctrl }, `Switched RL Policy to ${ctrl}`)
-                  }
-                  className={`relative z-10 rounded-md px-2.5 py-0.5 font-telemetry text-xs font-bold transition-colors ${
-                    active ? 'text-[#F3F0E8]' : 'text-[#9CAAAA] hover:text-[#F3F0E8]'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="controller-pill"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 -z-10 rounded-md bg-[#F4510B]"
-                    />
-                  )}
-                  {ctrl}
-                </button>
-              );
-            })}
-          </div>
+          <span className="rounded-lg border border-[#F4510B]/45 bg-[#F4510B]/15 px-2.5 py-1 font-telemetry text-[10px] font-bold tracking-wider text-[#F4510B]">
+            SAC CONTROLLER
+          </span>
         </div>
 
         <div className="mt-3">
@@ -189,28 +172,51 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
           </span>
           <span
             className={`rounded-full px-2 py-0.5 font-telemetry text-[10px] font-bold ${
-              socViolation
-                ? 'bg-[#FB7185]/20 text-[#FB7185] border border-[#FB7185]/45'
-                : isCharging
-                  ? 'bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/40'
-                  : isDischarging
-                    ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
-                    : 'bg-[#252E2E] text-[#9CAAAA] border border-[#F3F0E8]/10'
+              !hasTelemetry || socPct === null
+                ? 'bg-[#252E2E] text-[#9CAAAA] border border-[#F3F0E8]/10'
+                : socViolation
+                  ? 'bg-[#FB7185]/20 text-[#FB7185] border border-[#FB7185]/45'
+                  : isCharging
+                    ? 'bg-[#38BDF8]/15 text-[#38BDF8] border border-[#38BDF8]/40'
+                    : isDischarging
+                      ? 'bg-[#22C55E]/15 text-[#22C55E] border border-[#22C55E]/40'
+                      : 'bg-[#252E2E] text-[#9CAAAA] border border-[#F3F0E8]/10'
             }`}
           >
-            {socViolation ? 'LIMIT BREACH' : isCharging ? 'CHARGING' : isDischarging ? 'DISCHARGING' : 'IDLE'}
+            {!hasTelemetry || socPct === null
+              ? 'NO DATA'
+              : socViolation
+                ? 'LIMIT BREACH'
+                : isCharging
+                  ? 'CHARGING'
+                  : isDischarging
+                    ? 'DISCHARGING'
+                    : 'IDLE'}
           </span>
         </div>
 
         <div className="my-2 flex items-center justify-between gap-3">
           <div>
-            <div className="text-3xl font-bold text-[#F3F0E8]">
-              <AnimatedNumber value={socPct} decimals={1} suffix="%" />
-            </div>
-            <div className="mt-0.5 font-telemetry text-[11px] text-[#9CAAAA]">
-              200 kWh &bull; {battKw >= 0 ? '+' : ''}
-              {battKw.toFixed(1)} kW
-            </div>
+            {hasTelemetry && socPct !== null ? (
+              <>
+                <div className="text-3xl font-bold text-[#F3F0E8]">
+                  <AnimatedNumber value={socPct} decimals={1} suffix="%" />
+                </div>
+                <div className="mt-0.5 font-telemetry text-[11px] text-[#9CAAAA]">
+                  200 kWh &bull;{' '}
+                  {battKw !== null ? `${battKw >= 0 ? '+' : ''}${battKw.toFixed(1)} kW` : 'No Data'}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-telemetry text-sm font-bold text-[#9CAAAA]">
+                  No Data Available
+                </div>
+                <div className="mt-0.5 font-telemetry text-[11px] text-[#9CAAAA]/70">
+                  Awaiting validated SoC
+                </div>
+              </>
+            )}
           </div>
 
           {/* Translucent Animated Battery Illustration */}
@@ -219,16 +225,18 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
               {/* 90% and 20% markers */}
               <div className="absolute inset-x-0 top-[10%] z-20 h-px bg-[#FB7185]/70" title="90% Max Safe" />
               <div className="absolute inset-x-0 bottom-[20%] z-20 h-px bg-[#FB7185]/70" title="20% Min Safe" />
-              <motion.div
-                className="absolute inset-x-0.5 bottom-0.5 rounded-md"
-                animate={{ height: `${Math.max(4, Math.min(94, socPct))}%` }}
-                transition={{ type: 'spring', stiffness: 120, damping: 20 }}
-                style={{
-                  background: socViolation
-                    ? 'linear-gradient(180deg, #FB7185 0%, #F4510B 100%)'
-                    : 'linear-gradient(180deg, #38BDF8 0%, #22C55E 100%)',
-                }}
-              />
+              {hasTelemetry && socPct !== null && (
+                <motion.div
+                  className="absolute inset-x-0.5 bottom-0.5 rounded-md"
+                  animate={{ height: `${Math.max(4, Math.min(94, socPct))}%` }}
+                  transition={{ type: 'spring', stiffness: 120, damping: 20 }}
+                  style={{
+                    background: socViolation
+                      ? 'linear-gradient(180deg, #FB7185 0%, #F4510B 100%)'
+                      : 'linear-gradient(180deg, #38BDF8 0%, #22C55E 100%)',
+                  }}
+                />
+              )}
             </div>
             <div className="absolute -top-1.5 left-1/2 h-1.5 w-4 -translate-x-1/2 rounded-t-sm bg-[#F3F0E8]/35" />
           </div>
@@ -251,15 +259,28 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
         </div>
 
         <div className="my-1.5">
-          <div className="text-2xl font-bold text-[#F3F0E8]">
-            <AnimatedNumber value={metrics.cumulative_cost_inr} decimals={2} prefix="₹" locale />
-          </div>
-          <div className="mt-0.5 flex items-center justify-between font-telemetry text-[11px] text-[#9CAAAA]">
-            <span>Baseline</span>
-            <span className="text-[#F3F0E8]">
-              ₹{metrics.baseline_cost_inr.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
-            </span>
-          </div>
+          {hasCostData ? (
+            <>
+              <div className="text-2xl font-bold text-[#F3F0E8]">
+                <AnimatedNumber value={metrics.cumulative_cost_inr ?? 0} decimals={2} prefix="₹" locale />
+              </div>
+              <div className="mt-0.5 flex items-center justify-between font-telemetry text-[11px] text-[#9CAAAA]">
+                <span>Baseline</span>
+                <span className="text-[#F3F0E8]">
+                  ₹{(metrics.baseline_cost_inr ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="font-telemetry text-sm font-bold text-[#9CAAAA]">
+                No Data Available
+              </div>
+              <div className="mt-0.5 font-telemetry text-[11px] text-[#9CAAAA]/70">
+                Awaiting telemetry for cost
+              </div>
+            </>
+          )}
         </div>
 
         {/* Compact Cost Comparison Bar */}
@@ -274,14 +295,18 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
             <span className="text-[#9CAAAA]">
               ₹{(activeTelemetry ? activeTelemetry.tariff_inr : tariffLivePrice).toFixed(2)}/kWh
             </span>
-            <span
-              className={`font-bold ${
-                metrics.savings_pct >= 0 ? 'text-[#22C55E]' : 'text-[#FB7185]'
-              }`}
-            >
-              {metrics.savings_pct >= 0 ? '+' : ''}
-              {metrics.savings_pct.toFixed(2)}% saved
-            </span>
+            {hasCostData && metrics.savings_pct !== null ? (
+              <span
+                className={`font-bold ${
+                  metrics.savings_pct >= 0 ? 'text-[#22C55E]' : 'text-[#FB7185]'
+                }`}
+              >
+                {metrics.savings_pct >= 0 ? '+' : ''}
+                {metrics.savings_pct.toFixed(2)}% saved
+              </span>
+            ) : (
+              <span className="text-[#9CAAAA]">No Data Available</span>
+            )}
           </div>
         </div>
       </GlassCard>
@@ -289,7 +314,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
       {/* Card 4 — Formal Safety Compliance */}
       <GlassCard
         delay={0.14}
-        glow={metrics.violations === 0 ? 'safe' : 'intervention'}
+        glow={!hasDecisions ? 'none' : metrics.violations === 0 ? 'safe' : 'intervention'}
         className="flex h-full flex-col justify-between p-4"
       >
         <div className="flex items-center justify-between">
@@ -303,15 +328,28 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
 
         <div className="my-1.5 flex items-center justify-between gap-3">
           <div>
-            <div className="text-2xl font-bold text-[#F3F0E8]">
-              <AnimatedNumber value={compliance} decimals={1} suffix="%" />
-            </div>
-            <div className="mt-0.5 font-telemetry text-[11px] text-[#9CAAAA]">
-              Violations:{' '}
-              <strong className={metrics.violations > 0 ? 'text-[#FB7185]' : 'text-[#22C55E]'}>
-                {metrics.violations}
-              </strong>
-            </div>
+            {hasDecisions ? (
+              <>
+                <div className="text-2xl font-bold text-[#F3F0E8]">
+                  <AnimatedNumber value={compliance} decimals={1} suffix="%" />
+                </div>
+                <div className="mt-0.5 font-telemetry text-[11px] text-[#9CAAAA]">
+                  Violations:{' '}
+                  <strong className={metrics.violations > 0 ? 'text-[#FB7185]' : 'text-[#22C55E]'}>
+                    {metrics.violations}
+                  </strong>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="font-telemetry text-sm font-bold text-[#9CAAAA]">
+                  No Data Available
+                </div>
+                <div className="mt-0.5 font-telemetry text-[11px] text-[#9CAAAA]/70">
+                  No decisions evaluated
+                </div>
+              </>
+            )}
           </div>
 
           {/* Animated Circular Compliance Ring */}
@@ -324,18 +362,20 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
               stroke="rgba(243, 240, 232, 0.1)"
               strokeWidth="5"
             />
-            <motion.circle
-              cx="28"
-              cy="28"
-              r={ringRadius}
-              fill="none"
-              stroke={metrics.violations === 0 ? '#22C55E' : '#F4510B'}
-              strokeWidth="5"
-              strokeLinecap="round"
-              strokeDasharray={ringCircumference}
-              animate={{ strokeDashoffset: ringOffset }}
-              transition={{ duration: 0.45, ease: 'easeOut' }}
-            />
+            {hasDecisions && (
+              <motion.circle
+                cx="28"
+                cy="28"
+                r={ringRadius}
+                fill="none"
+                stroke={metrics.violations === 0 ? '#22C55E' : '#F4510B'}
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                animate={{ strokeDashoffset: ringOffset }}
+                transition={{ duration: 0.45, ease: 'easeOut' }}
+              />
+            )}
           </svg>
         </div>
 
@@ -355,11 +395,17 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
         </div>
 
         <div className="my-1">
-          <div className="text-2xl font-bold text-[#F3F0E8]">
-            <AnimatedNumber value={metrics.avg_latency_ms} decimals={2} suffix=" ms" />
-          </div>
+          {metrics.audit_rows > 0 && metrics.avg_latency_ms !== null ? (
+            <div className="text-2xl font-bold text-[#F3F0E8]">
+              <AnimatedNumber value={metrics.avg_latency_ms} decimals={2} suffix=" ms" />
+            </div>
+          ) : (
+            <div className="font-telemetry text-sm font-bold text-[#9CAAAA]">
+              No Data Available
+            </div>
+          )}
           <div className="font-telemetry text-[11px] text-[#9CAAAA]">
-            SQL Avg (RL + Shield)
+            SQL Avg (SAC + Shield)
           </div>
         </div>
 
@@ -377,21 +423,23 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
             </svg>
           ) : (
             <div className="h-8 flex items-center font-telemetry text-[10px] text-[#9CAAAA]">
-              Collecting latency samples...
+              No Data Available
             </div>
           )}
           <div className="flex items-center justify-between border-t border-[#F3F0E8]/10 pt-1 font-telemetry text-[11px]">
             <span className="text-[#9CAAAA]">Latest</span>
-            <span className="font-bold text-[#F3F0E8]">{metrics.last_latency_ms.toFixed(2)} ms</span>
+            <span className="font-bold text-[#F3F0E8]">
+              {metrics.last_latency_ms !== null ? `${metrics.last_latency_ms.toFixed(2)} ms` : 'No Data Available'}
+            </span>
           </div>
         </div>
       </GlassCard>
 
-      {/* Card 6 — TimescaleDB Storage */}
+      {/* Card 6 — Neon PostgreSQL Storage */}
       <GlassCard delay={0.2} className="flex h-full flex-col justify-between p-4">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-bold uppercase tracking-wider text-[#9CAAAA]">
-            TimescaleDB
+            Neon PostgreSQL
           </span>
           <span className="relative flex h-6 w-6 items-center justify-center rounded-lg bg-[#252E2E] border border-[#F3F0E8]/10">
             <Database
@@ -415,7 +463,7 @@ export const KpiGrid: React.FC<KpiGridProps> = ({
 
         <div className="flex items-center justify-between border-t border-[#F3F0E8]/10 pt-1.5 font-telemetry text-[11px]">
           <span className={dbStatus.connected ? 'text-[#22C55E] font-semibold' : 'text-[#FB7185] font-semibold'}>
-            {dbStatus.connected ? 'HYPERTABLES OK' : 'OFFLINE'}
+            {dbStatus.connected ? 'NEON DB READY' : 'DB OFFLINE'}
           </span>
           <AnimatedNumber value={metrics.total_rows} locale className="font-bold text-[#F4510B]" />
         </div>

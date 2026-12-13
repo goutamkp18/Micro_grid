@@ -64,7 +64,7 @@ export const CinematicDemoOverlay: React.FC<CinematicDemoOverlayProps> = ({
                     Live Demonstration — Formal Runtime Assurance
                   </h2>
                   <p className="font-telemetry text-xs text-[#9CAAAA]">
-                    Policy: {config.controller} &bull; Stream: {wsState.toUpperCase()} &bull; Press{' '}
+                    Policy: SAC &bull; Stream: {wsState.toUpperCase()} &bull; Press{' '}
                     <kbd className="rounded border border-[#F3F0E8]/20 px-1.5 py-0.5 text-[#F3F0E8]">
                       Esc
                     </kbd>{' '}
@@ -112,12 +112,16 @@ export const CinematicDemoOverlay: React.FC<CinematicDemoOverlayProps> = ({
               <div className="glass-panel p-4">
                 <div className="text-xs font-semibold uppercase text-[#9CAAAA]">Battery SoC</div>
                 <div className="mt-1 text-3xl font-bold text-[#F3F0E8]">
-                  <AnimatedNumber value={socPct} decimals={1} suffix="%" />
+                  {telemetry !== null ? (
+                    <AnimatedNumber value={socPct} decimals={1} suffix="%" />
+                  ) : (
+                    <span className="font-telemetry text-base text-[#9CAAAA]">No Data Available</span>
+                  )}
                 </div>
               </div>
               <div
                 className={`glass-panel p-4 ${
-                  intervened ? 'glow-intervention' : 'glow-safe'
+                  intervened ? 'glow-intervention' : metrics.compliance_pct !== null ? 'glow-safe' : ''
                 }`}
               >
                 <div className="text-xs font-semibold uppercase text-[#9CAAAA]">Safety Compliance</div>
@@ -127,7 +131,11 @@ export const CinematicDemoOverlay: React.FC<CinematicDemoOverlayProps> = ({
                   ) : (
                     <ShieldCheck className="h-7 w-7 text-[#22C55E]" />
                   )}
-                  <AnimatedNumber value={metrics.compliance_pct} decimals={1} suffix="%" />
+                  {metrics.compliance_pct !== null ? (
+                    <AnimatedNumber value={metrics.compliance_pct} decimals={1} suffix="%" />
+                  ) : (
+                    <span className="font-telemetry text-base text-[#9CAAAA]">No Data Available</span>
+                  )}
                 </div>
               </div>
             </div>

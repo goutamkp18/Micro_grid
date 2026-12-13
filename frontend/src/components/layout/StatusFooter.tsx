@@ -37,8 +37,10 @@ export const StatusFooter: React.FC<StatusFooterProps> = ({
             )}
             <strong className="text-[#F3F0E8]">Runtime Assurance:</strong>{' '}
             {config.shield_enabled
-              ? `Formal Shield Enforced [20%–90% SoC] • ${metrics.compliance_pct.toFixed(1)}% Compliance`
-              : 'Shield Bypassed (Unconstrained RL Policy)'}
+              ? metrics.compliance_pct !== null
+                ? `Formal Shield Enforced [20%–90% SoC] • ${metrics.compliance_pct.toFixed(1)}% Compliance`
+                : 'Formal Shield Enforced [20%–90% SoC] • Awaiting Decisions'
+              : 'Shield Bypassed (Unconstrained SAC Policy)'}
           </span>
         </div>
 

@@ -12,6 +12,7 @@ interface PowerFlowProps {
   telemetry: Telemetry | null;
   config: ControllerConfig;
   latestAudit: AuditEntry | null;
+  activeSource?: string | null;
   instant?: boolean;
 }
 
@@ -69,6 +70,7 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
   telemetry,
   config,
   latestAudit,
+  activeSource = null,
   instant = false,
 }) => {
   const [collapsed, setCollapsed] = useState(false);
@@ -91,6 +93,15 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
   const socPct = telemetry?.soc_pct ?? 0;
   const tariffInr = telemetry?.tariff_inr ?? 0;
   const intervened = Boolean(latestAudit?.intervened || telemetry?.clamped);
+
+  // Animate only the source supplying the load (respecting activeSource if set by hardware)
+  const normSource = activeSource ? activeSource.toUpperCase() : null;
+  const solarSupplying = hasTelemetry && (normSource ? normSource === 'SOLAR' : solarKw > 0.1);
+  const batterySupplying =
+    hasTelemetry && (normSource ? normSource === 'BATTERY' : Math.abs(batteryKw) > 0.05);
+  const gridSupplying =
+    hasTelemetry && (normSource ? normSource === 'GRID' : Math.abs(netGridKw) > 0.05);
+  const loadReceiving = hasTelemetry && (normSource ? normSource !== 'OFF' : loadKw > 0.1);
 
   const battStateLabel =
     batteryKw > 0.05 ? 'Charge' : batteryKw < -0.05 ? 'Discharge' : 'Hold';
@@ -122,7 +133,7 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
           pathId={`${idPrefix}-solar`}
           pathD="M 245 96 L 415 96 L 475 165"
           color="#FACC15"
-          active={solarKw > 0.1}
+          active={solarSupplying}
           powerKw={solarKw}
         />
 
@@ -131,7 +142,7 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
           pathId={`${idPrefix}-grid`}
           pathD="M 855 96 L 685 96 L 625 165"
           color={netGridKw < -0.05 ? '#22C55E' : '#FB7185'}
-          active={Math.abs(netGridKw) > 0.05}
+          active={gridSupplying}
           reverse={netGridKw < -0.05}
           powerKw={netGridKw}
         />
@@ -141,7 +152,7 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
           pathId={`${idPrefix}-battery`}
           pathD="M 475 215 L 415 280 L 245 280"
           color={batteryKw < -0.05 ? '#22C55E' : '#38BDF8'}
-          active={Math.abs(batteryKw) > 0.05}
+          active={batterySupplying}
           reverse={batteryKw < -0.05}
           powerKw={batteryKw}
         />
@@ -151,7 +162,7 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
           pathId={`${idPrefix}-load`}
           pathD="M 625 215 L 685 280 L 855 280"
           color="#38BDF8"
-          active={loadKw > 0.1}
+          active={loadReceiving}
           powerKw={loadKw}
         />
 
@@ -196,7 +207,7 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
             fontWeight="800"
             fontFamily="JetBrains Mono, monospace"
           >
-            {config.controller} POLICY
+            SAC POLICY
           </text>
           <rect
             x="32"
@@ -261,7 +272,7 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
               Animated Microgrid Energy Flow System
             </h2>
             <p className="text-xs text-[#9CAAAA]">
-              Live power routing driven by TimescaleDB telemetry &bull; Particle velocity scales with kW
+              Live power routing driven by Neon PostgreSQL telemetry &bull; Particle velocity scales with kW
             </p>
           </div>
         </div>
@@ -311,9 +322,11 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#9CAAAA]">
             Solar PV
           </div>
-          <div className="mt-0.5 font-bold text-[#FACC15]">{solarKw.toFixed(1)} kW</div>
+          <div className="mt-0.5 font-bold text-[#FACC15]">
+            {hasTelemetry ? `${solarKw.toFixed(1)} kW` : '—'}
+          </div>
           <div className="text-[10px] text-[#9CAAAA]">
-            {solarKw > 0.1 ? 'Generating' : 'Offline'}
+            {!hasTelemetry ? 'Awaiting Telemetry' : solarKw > 0.1 ? 'Generating' : 'Offline'}
           </div>
         </div>
 
@@ -322,8 +335,12 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#9CAAAA]">
             Building Load
           </div>
-          <div className="mt-0.5 font-bold text-[#38BDF8]">{loadKw.toFixed(1)} kW</div>
-          <div className="text-[10px] text-[#9CAAAA]">Active Demand</div>
+          <div className="mt-0.5 font-bold text-[#38BDF8]">
+            {hasTelemetry ? `${loadKw.toFixed(1)} kW` : '—'}
+          </div>
+          <div className="text-[10px] text-[#9CAAAA]">
+            {hasTelemetry ? 'Active Demand' : 'Awaiting Telemetry'}
+          </div>
         </div>
 
         {/* 4. Battery Dispatch & SoC */}
@@ -332,10 +349,13 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
             Battery &amp; SoC
           </div>
           <div className="mt-0.5 font-bold text-[#22C55E]">
-            {batteryKw > 0 ? `+${batteryKw.toFixed(1)}` : batteryKw.toFixed(1)} kW &bull;{' '}
-            {socPct.toFixed(1)}%
+            {hasTelemetry
+              ? `${batteryKw > 0 ? `+${batteryKw.toFixed(1)}` : batteryKw.toFixed(1)} kW • ${socPct.toFixed(1)}%`
+              : '—'}
           </div>
-          <div className="text-[10px] text-[#9CAAAA]">{battStateLabel}</div>
+          <div className="text-[10px] text-[#9CAAAA]">
+            {hasTelemetry ? battStateLabel : 'SoC Unknown'}
+          </div>
         </div>
 
         {/* 5. Net Grid Exchange */}
@@ -345,24 +365,26 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
           </div>
           <div
             className="mt-0.5 font-bold"
-            style={{ color: netGridKw < -0.05 ? '#22C55E' : '#FB7185' }}
+            style={{ color: !hasTelemetry ? '#9CAAAA' : netGridKw < -0.05 ? '#22C55E' : '#FB7185' }}
           >
-            {netGridKw > 0 ? `+${netGridKw.toFixed(1)}` : netGridKw.toFixed(1)} kW
+            {hasTelemetry
+              ? `${netGridKw > 0 ? `+${netGridKw.toFixed(1)}` : netGridKw.toFixed(1)} kW`
+              : '—'}
           </div>
           <div className="text-[10px] text-[#9CAAAA]">
-            {gridDirLabel} &bull; ₹{tariffInr.toFixed(2)}/kWh
+            {hasTelemetry ? `${gridDirLabel} • ₹${tariffInr.toFixed(2)}/kWh` : 'Awaiting Telemetry'}
           </div>
         </div>
 
-        {/* 6. RL Policy Proposed */}
+        {/* 6. SAC Policy Proposed */}
         <div className="rounded-xl bg-[#181E1E]/60 px-3 py-2">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-[#9CAAAA]">
-            RL Policy Proposed
+            SAC Policy Proposed
           </div>
           <div className="mt-0.5 truncate font-bold text-[#F4510B]">
-            {latestAudit?.rl_proposed_label ?? 'HOLD 0.0 kW'}
+            {latestAudit ? latestAudit.rl_proposed_label : '—'}
           </div>
-          <div className="text-[10px] text-[#9CAAAA]">{config.controller} MlpPolicy</div>
+          <div className="text-[10px] text-[#9CAAAA]">SAC MlpPolicy</div>
         </div>
 
         {/* 7. Shield Executed Action */}
@@ -373,19 +395,21 @@ export const PowerFlow: React.FC<PowerFlowProps> = ({
             </span>
             <span
               className={`rounded px-1.5 py-0.5 text-[9px] font-bold ${
-                intervened
-                  ? 'bg-[#F4510B]/20 text-[#F4510B]'
-                  : 'bg-[#22C55E]/20 text-[#22C55E]'
+                !latestAudit
+                  ? 'bg-[#252E2E] text-[#9CAAAA]'
+                  : intervened
+                    ? 'bg-[#F4510B]/20 text-[#F4510B]'
+                    : 'bg-[#22C55E]/20 text-[#22C55E]'
               }`}
             >
-              {intervened ? 'CLAMPED' : 'PASS'}
+              {!latestAudit ? 'IDLE' : intervened ? 'CLAMPED' : 'PASS'}
             </span>
           </div>
           <div className="mt-0.5 truncate font-bold text-[#22C55E]">
-            {latestAudit?.executed_label ?? 'HOLD 0.0 kW'}
+            {latestAudit ? latestAudit.executed_label : '—'}
           </div>
           <div className="truncate text-[10px] text-[#9CAAAA]">
-            {latestAudit?.violation_reason || 'SAFE_PASS'}
+            {latestAudit ? latestAudit.violation_reason || 'SAFE_PASS' : 'Awaiting Decision'}
           </div>
         </div>
       </div>

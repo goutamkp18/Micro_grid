@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  clearHistoryDb,
+  fetchHardwareLatest,
   fetchHistory,
   fetchMetrics,
   fetchTariffHistory,
@@ -11,6 +11,7 @@ import type {
   AuditEntry,
   ControllerConfig,
   DbStatus,
+  HardwareStatus,
   LiveFrameState,
   Metrics,
   TariffHistoryPoint,
@@ -27,15 +28,15 @@ const INITIAL_METRICS: Metrics = {
   telemetry_rows: 0,
   audit_rows: 0,
   total_rows: 0,
-  cumulative_cost_inr: 0,
-  baseline_cost_inr: 0,
-  savings_pct: 0,
-  compliance_pct: 100,
+  cumulative_cost_inr: null,
+  baseline_cost_inr: null,
+  savings_pct: null,
+  compliance_pct: null,
   violations: 0,
   interventions: 0,
-  avg_latency_ms: 0,
-  last_latency_ms: 0,
-  latest_soc_percent: 0,
+  avg_latency_ms: null,
+  last_latency_ms: null,
+  latest_soc_percent: null,
   tariff_mode: 'BESCOM_TOD',
   tariff_source: 'BESCOM_TOD_IST',
 };
@@ -58,12 +59,21 @@ const INITIAL_DB: DbStatus = {
   total_persisted_rows: 0,
 };
 
+const INITIAL_HARDWARE: HardwareStatus = {
+  online: false,
+  status: 'AWAITING_TELEMETRY',
+  latest: null,
+  relay_events: [],
+  safety_events: [],
+};
+
 export function useMicrogridStore() {
   const [telemetry, setTelemetry] = useState<Telemetry[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditEntry[]>([]);
   const [metrics, setMetrics] = useState<Metrics>(INITIAL_METRICS);
   const [config, setConfig] = useState<ControllerConfig>(INITIAL_CONFIG);
   const [dbStatus, setDbStatus] = useState<DbStatus>(INITIAL_DB);
+  const [hardwareStatus, setHardwareStatus] = useState<HardwareStatus>(INITIAL_HARDWARE);
   const [latestFrame, setLatestFrame] = useState<Telemetry | null>(null);
   const [latestAudit, setLatestAudit] = useState<AuditEntry | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -89,9 +99,10 @@ export function useMicrogridStore() {
 
   const syncFromBackend = useCallback(async (replaceTelemetry = true) => {
     try {
-      const [hist, met, tLive, tHist] = await Promise.all([
+      const [hist, met, hw, tLive, tHist] = await Promise.all([
         fetchHistory(MAX_TELEMETRY_WINDOW),
         fetchMetrics(),
+        fetchHardwareLatest(),
         fetchTariffLive(),
         fetchTariffHistory(48),
       ]);
@@ -100,6 +111,7 @@ export function useMicrogridStore() {
       setMetrics(met.metrics);
       setConfig(met.config);
       setDbStatus(met.db_status);
+      setHardwareStatus(hw);
       setTariffLive(tLive);
       setTariffHistory(tHist);
 
@@ -133,47 +145,48 @@ export function useMicrogridStore() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to reach FastAPI backend.';
       setBackendError(msg);
-      setDbStatus((prev) => ({ ...prev, connected: false, status_label: 'DB UNVERIFIED' }));
+      setDbStatus((prev) => ({ ...prev, connected: false, status_label: 'DB OFFLINE' }));
     } finally {
       setIsLoading(false);
     }
   }, []);
 
-  const applyLiveState = useCallback(
-    (live: LiveFrameState, resetWindow = false) => {
-      setBackendError(null);
-      setConfig(live.config);
-      setMetrics(live.metrics);
-      setDbStatus(live.db_status);
-      setLatestFrame(live.frame);
+  const applyLiveState = useCallback((live: LiveFrameState, resetWindow = false) => {
+    setBackendError(null);
+    setConfig(live.config);
+    setMetrics(live.metrics);
+    setDbStatus(live.db_status);
+    if (live.hardware) {
+      setHardwareStatus(live.hardware);
+    }
+    setLatestFrame(live.frame);
 
-      if (resetWindow) {
-        setTelemetry(live.frame.time ? [live.frame] : []);
-      } else if (live.type === 'tick' && live.frame.time) {
-        setTelemetry((prev) => {
-          const idx = prev.findIndex((p) => p.time === live.frame.time);
-          if (idx >= 0) {
-            const copy = [...prev];
-            copy[idx] = live.frame;
-            return copy;
-          }
-          return [...prev, live.frame].slice(-MAX_TELEMETRY_WINDOW);
+    if (resetWindow) {
+      setTelemetry(live.frame && live.frame.time ? [live.frame] : []);
+    } else if (live.type === 'tick' && live.frame && live.frame.time) {
+      const frame = live.frame;
+      setTelemetry((prev) => {
+        const idx = prev.findIndex((p) => p.time === frame.time);
+        if (idx >= 0) {
+          const copy = [...prev];
+          copy[idx] = frame;
+          return copy;
+        }
+        return [...prev, frame].slice(-MAX_TELEMETRY_WINDOW);
+      });
+    }
+
+    if (live.latest_audit && live.latest_audit.time) {
+      const incoming = live.latest_audit;
+      setLatestAudit(incoming);
+      if (live.type === 'tick') {
+        setAuditLogs((prev) => {
+          if (prev.some((a) => a.id === incoming.id)) return prev;
+          return [incoming, ...prev].slice(0, MAX_AUDIT_ROWS);
         });
       }
-
-      if (live.latest_audit && live.latest_audit.time) {
-        const incoming = live.latest_audit;
-        setLatestAudit(incoming);
-        if (live.type === 'tick') {
-          setAuditLogs((prev) => {
-            if (prev.some((a) => a.id === incoming.id)) return prev;
-            return [incoming, ...prev].slice(0, MAX_AUDIT_ROWS);
-          });
-        }
-      }
-    },
-    [],
-  );
+    }
+  }, []);
 
   const handleWsMessage = useCallback(
     (live: LiveFrameState) => {
@@ -192,10 +205,10 @@ export function useMicrogridStore() {
 
   useEffect(() => {
     void syncFromBackend(true);
-    const pollAuditTimer = window.setInterval(() => {
+    const pollTimer = window.setInterval(() => {
       void syncFromBackend(false);
     }, 10000);
-    return () => window.clearInterval(pollAuditTimer);
+    return () => window.clearInterval(pollTimer);
   }, [syncFromBackend]);
 
   const handleRefreshTariff = useCallback(async () => {
@@ -211,25 +224,6 @@ export function useMicrogridStore() {
     }
   }, [pushToast]);
 
-  const handleClearHistory = useCallback(async () => {
-    try {
-      const res = await clearHistoryDb();
-      setTelemetry([]);
-      setAuditLogs([]);
-      setLatestFrame(null);
-      setLatestAudit(null);
-      if (res) {
-        setMetrics(res.metrics);
-        setDbStatus(res.db_status);
-      }
-      await syncFromBackend(false);
-      pushToast('success', 'TimescaleDB Cleared', 'Historical telemetry and audit logs reset to zero.');
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Failed to clear TimescaleDB history.';
-      pushToast('error', 'Clear DB Logs Failed', msg);
-    }
-  }, [pushToast, syncFromBackend]);
-
   const isStale = wsState !== 'live' || backendError !== null || !dbStatus.connected;
 
   return {
@@ -238,6 +232,7 @@ export function useMicrogridStore() {
     metrics,
     config,
     dbStatus,
+    hardwareStatus,
     latestFrame,
     latestAudit,
     isLoading,
@@ -252,7 +247,6 @@ export function useMicrogridStore() {
     dismissToast,
     syncFromBackend,
     applyLiveState,
-    handleClearHistory,
     handleRefreshTariff,
   };
 }

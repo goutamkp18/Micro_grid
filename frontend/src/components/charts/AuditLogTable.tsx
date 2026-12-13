@@ -73,7 +73,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({ logs, onRefresh })
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-bold text-[#F3F0E8]">
-            TimescaleDB Live Audit Log{' '}
+            Neon PostgreSQL Live Audit Log{' '}
             <span className="font-telemetry text-xs text-[#F4510B]">
               (public.action_audit_log)
             </span>
@@ -155,7 +155,7 @@ export const AuditLogTable: React.FC<AuditLogTableProps> = ({ logs, onRefresh })
             {filteredLogs.length === 0 ? (
               <tr>
                 <td colSpan={8} className="py-10 text-center text-[#9CAAAA]">
-                  Awaiting ESP32 Telemetry — No audit records in TimescaleDB.
+                  Awaiting ESP32 Telemetry — No audit records in Neon PostgreSQL.
                 </td>
               </tr>
             ) : (
